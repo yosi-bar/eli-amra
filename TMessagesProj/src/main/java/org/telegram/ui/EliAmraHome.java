@@ -68,6 +68,19 @@ public class EliAmraHome extends BaseFragment {
         });
     }
 
+    /** The latest admin config (downloaded or built-in). */
+    public static JSONObject currentConfig() {
+        try {
+            return new JSONObject(prefs().getString(KEY_CONFIG, DEFAULT_CONFIG));
+        } catch (Throwable e) {
+            try {
+                return new JSONObject(DEFAULT_CONFIG);
+            } catch (Throwable e2) {
+                return new JSONObject();
+            }
+        }
+    }
+
     private static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }

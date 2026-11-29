@@ -5,5 +5,12 @@
     { "title": "סרטים וסדרות", "emoji": "🎬", "color": "#E53935", "type": "movies" },
     { "title": "שופינג", "emoji": "🛍", "color": "#FB8C00", "type": "bot", "target": "eliamra111bot" },
     { "title": "צ'אטים", "emoji": "💬", "color": "#43A047", "type": "chats" }
+  ],
+  "watch": [
+    { "title": "🆓 כאן BOX (חינם)", "color": "#0091EA", "url": "https://www.google.com/search?q={q}+site:kan.org.il" },
+    { "title": "🆓 mako (חינם)", "color": "#7B1FA2", "url": "https://www.google.com/search?q={q}+site:mako.co.il" },
+    { "title": "🆓 13+ (חינם)", "color": "#00897B", "url": "https://www.google.com/search?q={q}+site:13tv.co.il" },
+    { "title": "יוטיוב", "color": "#E53935", "url": "https://www.youtube.com/results?search_query={en}+full+movie" },
+    { "title": "💳 נטפליקס, יס, הוט, דיסני+ ועוד", "color": "#1E88E5", "url": "https://www.justwatch.com/il/search?q={en}" }
   ]
 }

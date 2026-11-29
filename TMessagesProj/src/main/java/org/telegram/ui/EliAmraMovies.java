@@ -364,8 +364,40 @@ public class EliAmraMovies extends BaseFragment {
 
         addButton("▶ טריילר", 0xFFE53935,
                 "https://www.youtube.com/results?search_query=" + enc(name + " " + year + " trailer"));
-        addButton("איפה לצפות בישראל (בצורה חוקית)", 0xFF1E88E5,
-                "https://www.justwatch.com/il/search?q=" + enc(name));
+
+        // Where to watch: list comes from the admin file (eliamra-home.json, "watch"), built-in default otherwise.
+        addText("איפה לצפות", 18, textColor(), true);
+        JSONArray watch = EliAmraHome.currentConfig().optJSONArray("watch");
+        if (watch == null) {
+            try {
+                watch = new JSONArray(DEFAULT_WATCH);
+            } catch (Throwable e) {
+                watch = new JSONArray();
+            }
+        }
+        for (int i = 0; i < watch.length(); i++) {
+            JSONObject w = watch.optJSONObject(i);
+            if (w == null || w.optBoolean("hidden", false)) {
+                continue;
+            }
+            String label = w.optString("title", "");
+            int color = parseColor(w.optString("color", ""), 0xFF1E88E5);
+            String tg = w.optString("telegram", "").trim();
+            if (tg.startsWith("@")) {
+                tg = tg.substring(1);
+            }
+            if (tg.length() > 0) {
+                String text = fill(w.optString("text", ""), title, name, year);
+                String user = tg;
+                addAction(label, color, () -> openTelegram(user, text));
+            } else {
+                String url = fill(w.optString("url", ""), title, name, year, true);
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    addButton(label, color, url);
+                }
+            }
+        }
+
         addButton("לקרוא עוד בויקיפדיה", 0xFF757575,
                 "https://he.m.wikipedia.org/wiki/" + enc(title.replace(' ', '_')).replace("+", "%20"));
     }
@@ -382,7 +414,60 @@ public class EliAmraMovies extends BaseFragment {
         list.addView(t);
     }
 
+    /** Built-in "where to watch" list, used until the admin file has a "watch" list. Legal sources only. */
+    private static final String DEFAULT_WATCH = "["
+            + "{\"title\":\"🆓 כאן BOX (חינם)\",\"color\":\"#0091EA\",\"url\":\"https://www.google.com/search?q={q}+site:kan.org.il\"},"
+            + "{\"title\":\"🆓 mako (חינם)\",\"color\":\"#7B1FA2\",\"url\":\"https://www.google.com/search?q={q}+site:mako.co.il\"},"
+            + "{\"title\":\"🆓 13+ (חינם)\",\"color\":\"#00897B\",\"url\":\"https://www.google.com/search?q={q}+site:13tv.co.il\"},"
+            + "{\"title\":\"יוטיוב\",\"color\":\"#E53935\",\"url\":\"https://www.youtube.com/results?search_query={en}+full+movie\"},"
+            + "{\"title\":\"💳 נטפליקס, יס, הוט, דיסני+ ועוד\",\"color\":\"#1E88E5\",\"url\":\"https://www.justwatch.com/il/search?q={en}\"}"
+            + "]";
+
+    private static int parseColor(String s, int def) {
+        try {
+            return android.graphics.Color.parseColor(s);
+        } catch (Throwable e) {
+            return def;
+        }
+    }
+
+    private static String fill(String template, String title, String english, String year) {
+        return fill(template, title, english, year, false);
+    }
+
+    /** Replaces {q} (Hebrew name), {en} (English name) and {year} in an admin template. */
+    private static String fill(String template, String title, String english, String year, boolean forUrl) {
+        String he = title.replaceAll("\\s*\\([^)]*\\)\\s*$", "");
+        String en = english == null ? he : english;
+        return template
+                .replace("{q}", forUrl ? enc(he) : he)
+                .replace("{en}", forUrl ? enc(en) : en)
+                .replace("{year}", year);
+    }
+
+    /** Opens a Telegram bot/channel (added by the admin) and optionally sends it the search text. */
+    private void openTelegram(String username, String text) {
+        getMessagesController().getUserNameResolver().resolve(username, peerId -> {
+            if (peerId == null || peerId == Long.MAX_VALUE || peerId == 0 || getParentLayout() == null) {
+                return;
+            }
+            presentFragment(ChatActivity.of(peerId));
+            if (!TextUtils.isEmpty(text)) {
+                org.telegram.messenger.SendMessagesHelper.getInstance(currentAccount)
+                        .sendMessage(org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(text, peerId));
+            }
+        });
+    }
+
     private void addButton(String text, int color, String url) {
+        addAction(text, color, () -> {
+            if (getParentActivity() != null) {
+                Browser.openUrl(getParentActivity(), url);
+            }
+        });
+    }
+
+    private void addAction(String text, int color, Runnable action) {
         TextView b = new TextView(list.getContext());
         b.setText(text);
         b.setTextSize(16);
@@ -395,11 +480,7 @@ public class EliAmraMovies extends BaseFragment {
         bg.setCornerRadius(AndroidUtilities.dp(12));
         bg.setColor(color);
         b.setBackground(bg);
-        b.setOnClickListener(v -> {
-            if (getParentActivity() != null) {
-                Browser.openUrl(getParentActivity(), url);
-            }
-        });
+        b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = AndroidUtilities.dp(12);
         list.addView(b, lp);
