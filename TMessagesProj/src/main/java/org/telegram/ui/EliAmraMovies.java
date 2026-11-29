@@ -13,7 +13,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -34,28 +33,31 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Eli Amra: movies & series search using TMDB (info + where to watch legally).
+ * Eli Amra: movies & series search using Hebrew Wikipedia (free, commercial use allowed
+ * with attribution, CC BY-SA). Shows info, a trailer link and where to watch legally.
  * Nothing is stored: every search and every opened title is fetched fresh,
  * so results never "expire" and no search history piles up anywhere.
  */
 public class EliAmraMovies extends BaseFragment {
 
-    /** Filled in by the GitHub build from the TMDB_API_KEY secret. */
-    public static final String TMDB_KEY = "";
+    private static final String API = "https://he.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&";
+    private static final String USER_AGENT = "EliAmra-Android/1.0 (movie search)";
 
-    private static final String API = "https://api.themoviedb.org/3/";
-    private static final String IMG = "https://image.tmdb.org/t/p/";
-    private static final String LANG = "he-IL";
-    private static final String REGION = "IL";
+    private static final Pattern ENGLISH_NAME = Pattern.compile("באנגלית: ([^);:א-ת]+)");
+    private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
 
     private static final ExecutorService net = Executors.newFixedThreadPool(3);
     private static final LruCache<String, Bitmap> images = new LruCache<>(40);
 
-    private final JSONObject item; // null = search screen, otherwise details of this title
+    private final JSONObject item; // null = search screen, otherwise details of this page
 
     private LinearLayout list;
     private TextView status;
@@ -77,7 +79,7 @@ public class EliAmraMovies extends BaseFragment {
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(item == null ? "סרטים וסדרות" : titleOf(item));
+        actionBar.setTitle(item == null ? "סרטים וסדרות" : item.optString("title"));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -121,7 +123,7 @@ public class EliAmraMovies extends BaseFragment {
 
                 @Override
                 public void afterTextChanged(Editable s) {
-                    scheduleSearch(600);
+                    scheduleSearch(700);
                 }
             });
             searchField.setOnEditorActionListener((v, actionId, event) -> {
@@ -149,8 +151,7 @@ public class EliAmraMovies extends BaseFragment {
         content.addView(list);
 
         TextView credit = new TextView(context);
-        credit.setText("מידע באדיבות TMDB. מידע על צפייה באדיבות JustWatch.\n"
-                + "This product uses the TMDB API but is not endorsed or certified by TMDB.");
+        credit.setText("המידע והתמונות מויקיפדיה, האנציקלופדיה החופשית (CC BY-SA).");
         credit.setTextSize(11);
         credit.setTextColor(grayColor());
         credit.setGravity(Gravity.CENTER);
@@ -161,11 +162,8 @@ public class EliAmraMovies extends BaseFragment {
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         fragmentView = root;
 
-        if (TextUtils.isEmpty(TMDB_KEY)) {
-            status.setText("חיפוש הסרטים עדיין לא הופעל (חסר מפתח TMDB).");
-        } else if (item == null) {
-            status.setText("כתבו שם של סרט או סדרה");
-            loadTrending();
+        if (item == null) {
+            status.setText("כתבו שם של סרט או סדרה — בעברית או באנגלית");
         } else {
             loadDetails();
         }
@@ -180,25 +178,43 @@ public class EliAmraMovies extends BaseFragment {
         return Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
     }
 
-    private static String titleOf(JSONObject o) {
-        String t = o.optString("title", "");
-        if (TextUtils.isEmpty(t)) {
-            t = o.optString("name", "");
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
         }
-        return t;
     }
 
-    private static String typeOf(JSONObject o) {
-        String t = o.optString("media_type", "");
-        if (TextUtils.isEmpty(t)) {
-            t = o.has("first_air_date") || o.has("name") ? "tv" : "movie";
+    /** True if a Wikipedia page is a film or a TV series (not an actor, episode, character...). */
+    private static boolean isMovieOrSeries(JSONObject page) {
+        String d = page.optString("description", "").trim();
+        if (d.length() > 0) {
+            return d.startsWith("סרט") // סרט
+                    || d.startsWith("סדרת") // סדרת
+                    || d.startsWith("סדרה") // סדרה
+                    || d.startsWith("מיני-סדרה") // מיני-סדרה
+                    || d.startsWith("תוכנית טלוויזיה"); // תוכנית טלוויזיה
         }
-        return t;
+        String e = page.optString("extract", "");
+        int cut = Math.min(e.length(), 200);
+        e = e.substring(0, cut);
+        return e.contains("הוא סרט") || e.contains("היא סדרת") || e.contains("היא סדרה");
     }
 
-    private static String yearOf(JSONObject o) {
-        String d = o.optString("release_date", o.optString("first_air_date", ""));
-        return d.length() >= 4 ? d.substring(0, 4) : "";
+    private static String englishName(JSONObject page) {
+        Matcher m = ENGLISH_NAME.matcher(page.optString("extract", ""));
+        return m.find() ? m.group(1).trim() : null;
+    }
+
+    private static String yearOf(JSONObject page) {
+        Matcher m = YEAR.matcher(page.optString("description", ""));
+        return m.find() ? m.group() : "";
+    }
+
+    private static String thumbOf(JSONObject page) {
+        JSONObject t = page.optJSONObject("thumbnail");
+        return t == null ? null : t.optString("source", null);
     }
 
     // ---------- search ----------
@@ -210,8 +226,10 @@ public class EliAmraMovies extends BaseFragment {
         pendingSearch = () -> {
             pendingSearch = null;
             String q = searchField.getText().toString().trim();
-            if (q.length() == 0) {
-                loadTrending();
+            if (q.length() < 2) {
+                searchSeq++;
+                list.removeAllViews();
+                status.setText("כתבו שם של סרט או סדרה — בעברית או באנגלית");
             } else {
                 search(q);
             }
@@ -219,28 +237,12 @@ public class EliAmraMovies extends BaseFragment {
         AndroidUtilities.runOnUIThread(pendingSearch, delay);
     }
 
-    private void loadTrending() {
-        if (TextUtils.isEmpty(TMDB_KEY)) {
-            return;
-        }
-        int seq = ++searchSeq;
-        status.setText("פופולרי השבוע");
-        fetch("trending/all/week?", json -> showResults(seq, json, null));
-    }
-
     private void search(String q) {
-        if (TextUtils.isEmpty(TMDB_KEY)) {
-            return;
-        }
         int seq = ++searchSeq;
         status.setText("מחפש…");
-        String enc;
-        try {
-            enc = URLEncoder.encode(q, "UTF-8");
-        } catch (Exception e) {
-            enc = q;
-        }
-        fetch("search/multi?include_adult=false&query=" + enc + "&", json -> showResults(seq, json, q));
+        fetch("generator=search&gsrnamespace=0&gsrlimit=30&gsrsearch=" + enc(q)
+                + "&prop=description%7Cpageimages%7Cextracts&exintro=1&explaintext=1&exsentences=1&exlimit=max&piprop=thumbnail&pithumbsize=200",
+                json -> showResults(seq, json, q));
     }
 
     private void showResults(int seq, JSONObject json, String query) {
@@ -252,72 +254,61 @@ public class EliAmraMovies extends BaseFragment {
             status.setText("אין חיבור. נסו שוב.");
             return;
         }
-        JSONArray results = json.optJSONArray("results");
-        int shown = 0;
-        if (results != null) {
-            for (int i = 0; i < results.length(); i++) {
-                JSONObject o = results.optJSONObject(i);
-                if (o == null) {
-                    continue;
+        JSONObject q = json.optJSONObject("query");
+        JSONArray pages = q == null ? null : q.optJSONArray("pages");
+        ArrayList<JSONObject> found = new ArrayList<>();
+        if (pages != null) {
+            for (int i = 0; i < pages.length(); i++) {
+                JSONObject p = pages.optJSONObject(i);
+                if (p != null && isMovieOrSeries(p)) {
+                    found.add(p);
                 }
-                String type = typeOf(o);
-                if (!"movie".equals(type) && !"tv".equals(type)) {
-                    continue;
-                }
-                list.addView(createRow(o));
-                shown++;
             }
         }
-        if (shown == 0) {
-            status.setText(query == null ? "" : "לא נמצאו תוצאות");
-        } else if (query != null) {
-            status.setText("תוצאות עבור: " + query);
+        Collections.sort(found, (a, b) -> Integer.compare(a.optInt("index"), b.optInt("index")));
+        for (JSONObject p : found) {
+            list.addView(createRow(p));
         }
+        status.setText(found.isEmpty() ? "לא נמצאו סרטים או סדרות" : "תוצאות עבור: " + query);
     }
 
-    private View createRow(JSONObject o) {
+    private View createRow(JSONObject p) {
         Context context = list.getContext();
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int p = AndroidUtilities.dp(6);
-        row.setPadding(p, p, p, p);
+        int pad = AndroidUtilities.dp(6);
+        row.setPadding(pad, pad, pad, pad);
         row.setBackground(Theme.getSelectorDrawable(false));
 
         ImageView poster = new ImageView(context);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         poster.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         row.addView(poster, new LinearLayout.LayoutParams(AndroidUtilities.dp(60), AndroidUtilities.dp(90)));
-        loadImage(o.optString("poster_path", ""), "w185", poster);
+        loadImage(thumbOf(p), poster);
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12), 0);
 
         TextView title = new TextView(context);
-        title.setText(titleOf(o));
+        title.setText(p.optString("title"));
         title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(textColor());
         texts.addView(title);
 
-        StringBuilder sub = new StringBuilder("tv".equals(typeOf(o)) ? "סדרה" : "סרט");
-        String year = yearOf(o);
-        if (year.length() > 0) {
-            sub.append(" · ").append(year);
+        String desc = p.optString("description", "");
+        if (desc.length() > 0) {
+            TextView subtitle = new TextView(context);
+            subtitle.setText(desc);
+            subtitle.setTextSize(14);
+            subtitle.setTextColor(grayColor());
+            texts.addView(subtitle);
         }
-        double vote = o.optDouble("vote_average", 0);
-        if (vote > 0) {
-            sub.append(" · ⭐ ").append(String.format(java.util.Locale.US, "%.1f", vote));
-        }
-        TextView subtitle = new TextView(context);
-        subtitle.setText(sub);
-        subtitle.setTextSize(14);
-        subtitle.setTextColor(grayColor());
-        texts.addView(subtitle);
 
         row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        row.setOnClickListener(v -> presentFragment(new EliAmraMovies(o)));
+        row.setOnClickListener(v -> presentFragment(new EliAmraMovies(p)));
         return row;
     }
 
@@ -325,142 +316,58 @@ public class EliAmraMovies extends BaseFragment {
 
     private void loadDetails() {
         status.setText("טוען…");
-        String type = typeOf(item);
-        fetch(type + "/" + item.optLong("id") + "?append_to_response=watch%2Fproviders%2Cvideos%2Ccredits&", json -> {
-            if (list == null) {
-                return;
-            }
-            if (json == null) {
-                status.setText("אין חיבור. נסו שוב.");
-                return;
-            }
-            status.setText("");
-            showDetails(json, type);
-        });
+        fetch("redirects=1&titles=" + enc(item.optString("title"))
+                + "&prop=description%7Cpageimages%7Cextracts&exintro=1&explaintext=1&piprop=thumbnail&pithumbsize=800",
+                json -> {
+                    if (list == null) {
+                        return;
+                    }
+                    JSONObject q = json == null ? null : json.optJSONObject("query");
+                    JSONArray pages = q == null ? null : q.optJSONArray("pages");
+                    JSONObject page = pages == null || pages.length() == 0 ? null : pages.optJSONObject(0);
+                    if (page == null) {
+                        status.setText("אין חיבור. נסו שוב.");
+                        return;
+                    }
+                    status.setText("");
+                    showDetails(page);
+                });
     }
 
-    private void showDetails(JSONObject d, String type) {
+    private void showDetails(JSONObject page) {
         Context context = list.getContext();
         list.removeAllViews();
 
-        ImageView backdrop = new ImageView(context);
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-        list.addView(backdrop, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(200)));
-        String img = d.optString("backdrop_path", "");
-        loadImage(TextUtils.isEmpty(img) || "null".equals(img) ? d.optString("poster_path", "") : img, "w780", backdrop);
-
-        TextView title = new TextView(context);
-        title.setText(titleOf(d));
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(textColor());
-        title.setPadding(0, AndroidUtilities.dp(12), 0, 0);
-        list.addView(title);
-
-        StringBuilder info = new StringBuilder("tv".equals(type) ? "סדרה" : "סרט");
-        String year = yearOf(d);
-        if (year.length() > 0) {
-            info.append(" · ").append(year);
-        }
-        double vote = d.optDouble("vote_average", 0);
-        if (vote > 0) {
-            info.append(" · ⭐ ").append(String.format(java.util.Locale.US, "%.1f", vote));
-        }
-        if ("tv".equals(type) && d.optInt("number_of_seasons") > 0) {
-            info.append(" · ").append(d.optInt("number_of_seasons")).append(" עונות");
-        } else if (d.optInt("runtime") > 0) {
-            info.append(" · ").append(d.optInt("runtime")).append(" דקות");
-        }
-        JSONArray genres = d.optJSONArray("genres");
-        if (genres != null && genres.length() > 0) {
-            StringBuilder g = new StringBuilder();
-            for (int i = 0; i < genres.length() && i < 3; i++) {
-                if (i > 0) {
-                    g.append(", ");
-                }
-                g.append(genres.optJSONObject(i).optString("name"));
-            }
-            info.append("\n").append(g);
-        }
-        addText(info.toString(), 14, grayColor(), false);
-
-        String overview = d.optString("overview", "");
-        if (!TextUtils.isEmpty(overview)) {
-            addText(overview, 16, textColor(), false);
+        String img = thumbOf(page);
+        if (img != null) {
+            ImageView picture = new ImageView(context);
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setAdjustViewBounds(true);
+            list.addView(picture, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(260)));
+            loadImage(img, picture);
         }
 
-        JSONObject credits = d.optJSONObject("credits");
-        JSONArray cast = credits == null ? null : credits.optJSONArray("cast");
-        if (cast != null && cast.length() > 0) {
-            StringBuilder c = new StringBuilder("שחקנים: ");
-            for (int i = 0; i < cast.length() && i < 5; i++) {
-                if (i > 0) {
-                    c.append(", ");
-                }
-                c.append(cast.optJSONObject(i).optString("name"));
-            }
-            addText(c.toString(), 14, grayColor(), false);
+        String title = page.optString("title");
+        addText(title, 22, textColor(), true);
+        String desc = page.optString("description", "");
+        if (desc.length() > 0) {
+            addText(desc, 14, grayColor(), false);
+        }
+        String extract = page.optString("extract", "");
+        if (extract.length() > 0) {
+            addText(extract, 16, textColor(), false);
         }
 
-        // Where to watch legally in Israel (data by JustWatch)
-        addText("איפה לצפות בישראל", 18, textColor(), true);
-        JSONObject providers = d.optJSONObject("watch/providers");
-        JSONObject il = providers == null ? null : providers.optJSONObject("results");
-        il = il == null ? null : il.optJSONObject(REGION);
-        boolean any = false;
-        if (il != null) {
-            any |= addProviders(il.optJSONArray("flatrate"), "במנוי");
-            any |= addProviders(il.optJSONArray("free"), "חינם");
-            any |= addProviders(il.optJSONArray("ads"), "חינם עם פרסומות");
-            any |= addProviders(il.optJSONArray("rent"), "להשכרה");
-            any |= addProviders(il.optJSONArray("buy"), "לקנייה");
-        }
-        if (!any) {
-            addText("לא נמצא שירות צפייה בישראל כרגע.", 14, grayColor(), false);
-        }
-        String link = il == null ? "" : il.optString("link", "");
-        if (!TextUtils.isEmpty(link)) {
-            addButton("כל אפשרויות הצפייה", 0xFF1E88E5, link);
-        }
+        String english = englishName(page);
+        String name = english != null ? english : title;
+        String year = yearOf(page);
 
-        // Trailer on YouTube
-        JSONObject videos = d.optJSONObject("videos");
-        JSONArray vids = videos == null ? null : videos.optJSONArray("results");
-        String trailer = null;
-        if (vids != null) {
-            for (int i = 0; i < vids.length(); i++) {
-                JSONObject v = vids.optJSONObject(i);
-                if (v != null && "YouTube".equals(v.optString("site")) && "Trailer".equals(v.optString("type"))) {
-                    trailer = "https://www.youtube.com/watch?v=" + v.optString("key");
-                    break;
-                }
-            }
-        }
-        if (trailer == null) {
-            String q = titleOf(d) + " " + yearOf(d) + " trailer";
-            try {
-                q = URLEncoder.encode(q, "UTF-8");
-            } catch (Exception ignore) {
-            }
-            trailer = "https://www.youtube.com/results?search_query=" + q;
-        }
-        addButton("▶ טריילר", 0xFFE53935, trailer);
-    }
-
-    private boolean addProviders(JSONArray arr, String label) {
-        if (arr == null || arr.length() == 0) {
-            return false;
-        }
-        StringBuilder s = new StringBuilder(label).append(": ");
-        for (int i = 0; i < arr.length(); i++) {
-            if (i > 0) {
-                s.append(", ");
-            }
-            s.append(arr.optJSONObject(i).optString("provider_name"));
-        }
-        addText(s.toString(), 15, textColor(), false);
-        return true;
+        addButton("▶ טריילר", 0xFFE53935,
+                "https://www.youtube.com/results?search_query=" + enc(name + " " + year + " trailer"));
+        addButton("איפה לצפות בישראל (בצורה חוקית)", 0xFF1E88E5,
+                "https://www.justwatch.com/il/search?q=" + enc(name));
+        addButton("לקרוא עוד בויקיפדיה", 0xFF757575,
+                "https://he.m.wikipedia.org/wiki/" + enc(title.replace(' ', '_')).replace("+", "%20"));
     }
 
     private void addText(String text, int size, int color, boolean bold) {
@@ -471,7 +378,7 @@ public class EliAmraMovies extends BaseFragment {
         if (bold) {
             t.setTypeface(Typeface.DEFAULT_BOLD);
         }
-        t.setPadding(0, AndroidUtilities.dp(bold ? 18 : 8), 0, 0);
+        t.setPadding(0, AndroidUtilities.dp(bold ? 12 : 8), 0, 0);
         list.addView(t);
     }
 
@@ -504,15 +411,13 @@ public class EliAmraMovies extends BaseFragment {
         void run(JSONObject json);
     }
 
-    /** Fetches fresh from TMDB every time (no history, nothing cached). Callback runs on the UI thread. */
-    private static void fetch(String pathAndQuery, JsonCallback callback) {
-        // Accepts either the short "API Key" or the long "API Read Access Token" from TMDB.
-        boolean token = TMDB_KEY.length() > 40;
-        String url = API + pathAndQuery + "language=" + LANG + "&region=" + REGION + (token ? "" : "&api_key=" + TMDB_KEY);
+    /** Fetches fresh every time (no history, nothing stored). Callback runs on the UI thread. */
+    private static void fetch(String query, JsonCallback callback) {
+        String url = API + query;
         net.execute(() -> {
             JSONObject result = null;
             try {
-                result = new JSONObject(new String(download(url, token ? TMDB_KEY : null), "UTF-8"));
+                result = new JSONObject(new String(download(url), "UTF-8"));
             } catch (Throwable e) {
                 FileLog.e(e);
             }
@@ -521,13 +426,11 @@ public class EliAmraMovies extends BaseFragment {
         });
     }
 
-    private static byte[] download(String url, String bearer) throws Exception {
+    private static byte[] download(String url) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {
-            if (bearer != null) {
-                conn.setRequestProperty("Authorization", "Bearer " + bearer);
-            }
-            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setRequestProperty("Api-User-Agent", USER_AGENT);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             InputStream in = conn.getInputStream();
@@ -544,11 +447,10 @@ public class EliAmraMovies extends BaseFragment {
         }
     }
 
-    private static void loadImage(String path, String size, ImageView view) {
-        if (TextUtils.isEmpty(path) || "null".equals(path)) {
+    private static void loadImage(String url, ImageView view) {
+        if (TextUtils.isEmpty(url)) {
             return;
         }
-        String url = IMG + size + path;
         view.setTag(url);
         Bitmap cached = images.get(url);
         if (cached != null) {
@@ -557,7 +459,7 @@ public class EliAmraMovies extends BaseFragment {
         }
         net.execute(() -> {
             try {
-                byte[] data = download(url, null);
+                byte[] data = download(url);
                 Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
                 if (bmp == null) {
                     return;
