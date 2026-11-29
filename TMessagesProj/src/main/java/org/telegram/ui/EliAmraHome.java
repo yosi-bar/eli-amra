@@ -45,7 +45,7 @@ public class EliAmraHome extends BaseFragment {
 
     private static final String DEFAULT_CONFIG = "{\"title\":\"אלי עמרה\",\"tiles\":["
             + "{\"title\":\"חדשות ועדכונים\",\"emoji\":\"📰\",\"color\":\"#1E88E5\",\"type\":\"bot\",\"target\":\"eliamra111bot\"},"
-            + "{\"title\":\"סרטים וסדרות\",\"emoji\":\"🎬\",\"color\":\"#E53935\",\"type\":\"bot\",\"target\":\"eliamra111bot\"},"
+            + "{\"title\":\"סרטים וסדרות\",\"emoji\":\"🎬\",\"color\":\"#E53935\",\"type\":\"movies\"},"
             + "{\"title\":\"שופינג\",\"emoji\":\"🛍\",\"color\":\"#FB8C00\",\"type\":\"bot\",\"target\":\"eliamra111bot\"},"
             + "{\"title\":\"צ'אטים\",\"emoji\":\"💬\",\"color\":\"#43A047\",\"type\":\"chats\"}"
             + "]}";
@@ -234,6 +234,9 @@ public class EliAmraHome extends BaseFragment {
                 if (!TextUtils.isEmpty(target) && getParentActivity() != null) {
                     Browser.openUrl(getParentActivity(), target);
                 }
+                break;
+            case "movies":
+                presentFragment(new EliAmraMovies());
                 break;
             case "bot":
             case "channel":

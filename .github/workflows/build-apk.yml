@@ -53,6 +53,18 @@ jobs:
           sed -i -E "s/public static String APP_HASH = \"[0-9a-f]+\";/public static String APP_HASH = \"${TG_API_HASH}\";/" "$f"
           grep -q "APP_ID = ${TG_API_ID};" "$f"
 
+      - name: Insert TMDB key (if set)
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -n "$TMDB_API_KEY" ]; then
+            f=TMessagesProj/src/main/java/org/telegram/ui/EliAmraMovies.java
+            sed -i -E "s/public static final String TMDB_KEY = \"\";/public static final String TMDB_KEY = \"${TMDB_API_KEY}\";/" "$f"
+            grep -q "TMDB_KEY = \"${TMDB_API_KEY}\";" "$f"
+          else
+            echo "::warning::No TMDB_API_KEY secret: movie search will be disabled"
+          fi
+
       - name: Use private signing key (if set)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
