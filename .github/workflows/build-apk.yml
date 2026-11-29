@@ -1,0 +1,74 @@
+name: Build APK (אלי עמרה)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check secrets
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ]; then
+            echo "::error::Missing TG_API_ID / TG_API_HASH secrets (get them at https://my.telegram.org)"
+            exit 1
+          fi
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android NDK, CMake and build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "build-tools;36.0.0" "platforms;android-36" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Insert Telegram API credentials
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          f=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
+          sed -i -E "s/public static int APP_ID = [0-9]+;/public static int APP_ID = ${TG_API_ID};/" "$f"
+          sed -i -E "s/public static String APP_HASH = \"[0-9a-f]+\";/public static String APP_HASH = \"${TG_API_HASH}\";/" "$f"
+          grep -q "APP_ID = ${TG_API_ID};" "$f"
+
+      - name: Use private signing key (if set)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > TMessagesProj/config/release.keystore
+            sed -i -E "s/^RELEASE_KEY_PASSWORD=.*/RELEASE_KEY_PASSWORD=${KEYSTORE_PASSWORD}/; s/^RELEASE_STORE_PASSWORD=.*/RELEASE_STORE_PASSWORD=${KEYSTORE_PASSWORD}/; s/^RELEASE_KEY_ALIAS=.*/RELEASE_KEY_ALIAS=${KEY_ALIAS}/" gradle.properties
+          else
+            echo "::warning::No KEYSTORE_BASE64 secret: signing with the public default key"
+          fi
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :TMessagesProj_App:assembleAfatRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eliamra-apk
+          path: TMessagesProj_App/build/outputs/apk/afat/release/*.apk
