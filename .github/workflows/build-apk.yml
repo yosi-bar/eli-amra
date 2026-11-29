@@ -3,6 +3,9 @@ name: Build APK (אלי עמרה)
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - 'eliamra-home.json'
+      - 'ELIAMRA-ADMIN.md'
   workflow_dispatch:
 
 jobs:

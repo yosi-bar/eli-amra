@@ -6945,6 +6945,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onResume() {
         super.onResume();
         org.telegram.messenger.EliAmraBot.ensurePinned(currentAccount);
+        if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0) {
+            EliAmraHome.showOnLaunch(this);
+        }
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
