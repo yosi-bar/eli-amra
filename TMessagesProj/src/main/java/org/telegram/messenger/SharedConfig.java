@@ -631,7 +631,8 @@ public class SharedConfig {
             pauseMusicOnMedia = preferences.getBoolean("pauseMusicOnMedia", false);
             // compact mode is still in development: private beta only
             compactMode = preferences.getBoolean("compactMode", false);
-            forceDisableTabletMode = preferences.getBoolean("forceDisableTabletMode", false);
+            // Eli Amra: always use the phone layout (single full-screen pane), also on wide screens/emulators.
+            forceDisableTabletMode = true;
             streamAllVideo = preferences.getBoolean("streamAllVideo", BuildVars.DEBUG_VERSION);
             streamMkv = preferences.getBoolean("streamMkv", false);
             suggestStickers = preferences.getInt("suggestStickers", 0);
