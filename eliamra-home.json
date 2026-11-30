@@ -1,5 +1,9 @@
 {
   "title": "אלי עמרה",
+  "closed": true,
+  "allowed": [
+    { "title": "הבוט של אלי עמרה", "emoji": "🤖", "telegram": "eliamra111bot" }
+  ],
   "tiles": [
     { "title": "חדשות ועדכונים", "emoji": "📰", "color": "#1E88E5", "type": "bot", "target": "eliamra111bot" },
     { "title": "סרטים וסדרות", "emoji": "🎬", "color": "#E53935", "type": "movies" },

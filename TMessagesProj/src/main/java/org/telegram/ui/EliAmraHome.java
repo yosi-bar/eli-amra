@@ -56,14 +56,69 @@ public class EliAmraHome extends BaseFragment {
 
     /** Called from the chat list: shows the home screen once per app launch. */
     public static void showOnLaunch(BaseFragment dialogs) {
-        if (shownThisLaunch || dialogs == null || dialogs.getParentLayout() == null
-                || !dialogs.getUserConfig().isClientActivated()) {
+        if (dialogs == null || dialogs.getParentLayout() == null || !dialogs.getUserConfig().isClientActivated()) {
+            return;
+        }
+        boolean closed = isClosedMode();
+        // Normal mode: once per launch. Closed mode: every time the raw chat list shows up, go back to the home screen.
+        if (shownThisLaunch && !closed) {
+            return;
+        }
+        if (presenting) {
             return;
         }
         shownThisLaunch = true;
+        presenting = true;
         AndroidUtilities.runOnUIThread(() -> {
+            presenting = false;
             if (dialogs.getParentLayout() != null && dialogs.getParentActivity() != null) {
                 dialogs.presentFragment(new EliAmraHome(), false, true);
+            }
+        });
+    }
+
+    private static boolean presenting;
+
+    /** Closed mode (default): the raw Telegram chat list and personal chats are hidden. */
+    public static boolean isClosedMode() {
+        return currentConfig().optBoolean("closed", true);
+    }
+
+    @Override
+    public boolean onBackPressed(boolean invoked) {
+        if (isClosedMode()) {
+            if (invoked && getParentActivity() != null) {
+                getParentActivity().moveTaskToBack(true);
+            }
+            return false;
+        }
+        return super.onBackPressed(invoked);
+    }
+
+    @Override
+    public boolean isSwipeBackEnabled(android.view.MotionEvent event) {
+        return !isClosedMode();
+    }
+
+    @Override
+    public boolean canBeginSlide() {
+        return !isClosedMode();
+    }
+
+    /** Opens a bot/channel by username and optionally sends it a text. */
+    public static void openUsername(BaseFragment from, String username, String text) {
+        if (username.startsWith("@")) {
+            username = username.substring(1);
+        }
+        MessagesController controller = from.getMessagesController();
+        int account = from.getCurrentAccount();
+        controller.getUserNameResolver().resolve(username, peerId -> {
+            if (peerId == null || peerId == Long.MAX_VALUE || peerId == 0 || from.getParentLayout() == null) {
+                return;
+            }
+            from.presentFragment(ChatActivity.of(peerId));
+            if (!TextUtils.isEmpty(text)) {
+                SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(text, peerId));
             }
         });
     }
@@ -87,7 +142,9 @@ public class EliAmraHome extends BaseFragment {
 
     @Override
     public View createView(Context context) {
-        actionBar.setBackButtonImage(org.telegram.messenger.R.drawable.ic_ab_back);
+        if (!isClosedMode()) {
+            actionBar.setBackButtonImage(org.telegram.messenger.R.drawable.ic_ab_back);
+        }
         actionBar.setAllowOverlayTitle(true);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -253,25 +310,20 @@ public class EliAmraHome extends BaseFragment {
                 break;
             case "bot":
             case "channel":
-                openUsername(TextUtils.isEmpty(target) ? EliAmraBot.BOT_USERNAME : target, tile.optString("text", ""));
+                openUsername(this, TextUtils.isEmpty(target) ? EliAmraBot.BOT_USERNAME : target, tile.optString("text", ""));
+                break;
+            case "allchats":
+                // The full Telegram chat list (only meant for the admin, with "closed": false)
+                finishFragment();
                 break;
             case "chats":
             default:
-                finishFragment();
+                if (isClosedMode()) {
+                    presentFragment(new EliAmraChats());
+                } else {
+                    finishFragment();
+                }
                 break;
         }
-    }
-
-    private void openUsername(String username, String text) {
-        MessagesController controller = getMessagesController();
-        controller.getUserNameResolver().resolve(username, peerId -> {
-            if (peerId == null || peerId == Long.MAX_VALUE || peerId == 0 || getParentLayout() == null) {
-                return;
-            }
-            presentFragment(ChatActivity.of(peerId));
-            if (!TextUtils.isEmpty(text)) {
-                SendMessagesHelper.getInstance(currentAccount).sendMessage(SendMessagesHelper.SendMessageParams.of(text, peerId));
-            }
-        });
     }
 }
