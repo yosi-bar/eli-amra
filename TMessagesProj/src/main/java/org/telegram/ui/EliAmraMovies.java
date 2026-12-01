@@ -416,9 +416,9 @@ public class EliAmraMovies extends BaseFragment {
 
     /** Built-in "where to watch" list, used until the admin file has a "watch" list. Legal sources only. */
     private static final String DEFAULT_WATCH = "["
-            + "{\"title\":\"🆓 כאן BOX (חינם)\",\"color\":\"#0091EA\",\"url\":\"https://www.google.com/search?q={q}+site:kan.org.il\"},"
-            + "{\"title\":\"🆓 mako (חינם)\",\"color\":\"#7B1FA2\",\"url\":\"https://www.google.com/search?q={q}+site:mako.co.il\"},"
-            + "{\"title\":\"🆓 13+ (חינם)\",\"color\":\"#00897B\",\"url\":\"https://www.google.com/search?q={q}+site:13tv.co.il\"},"
+            + "{\"title\":\"🆓 כאן BOX (חינם)\",\"color\":\"#0091EA\",\"url\":\"https://www.kan.org.il/search/?q={q}\"},"
+            + "{\"title\":\"🆓 mako VOD (חינם)\",\"color\":\"#7B1FA2\",\"url\":\"https://www.mako.co.il/mako-vod\"},"
+            + "{\"title\":\"🆓 13+ (חינם)\",\"color\":\"#00897B\",\"url\":\"https://13tv.co.il/vod/\"},"
             + "{\"title\":\"יוטיוב\",\"color\":\"#E53935\",\"url\":\"https://www.youtube.com/results?search_query={en}+full+movie\"},"
             + "{\"title\":\"💳 נטפליקס, יס, הוט, דיסני+ ועוד\",\"color\":\"#1E88E5\",\"url\":\"https://www.justwatch.com/il/search?q={en}\"}"
             + "]";

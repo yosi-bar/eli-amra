@@ -44,9 +44,18 @@ public class EliAmraHome extends BaseFragment {
     private static final String KEY_CONFIG = "config";
 
     private static final String DEFAULT_CONFIG = "{\"title\":\"אלי עמרה\",\"tiles\":["
-            + "{\"title\":\"חדשות ועדכונים\",\"emoji\":\"📰\",\"color\":\"#1E88E5\",\"type\":\"bot\",\"target\":\"eliamra111bot\"},"
+            + "{\"title\":\"חדשות ועדכונים\",\"emoji\":\"📰\",\"color\":\"#1E88E5\",\"type\":\"links\",\"items\":["
+            + "{\"title\":\"ynet\",\"color\":\"#D32F2F\",\"url\":\"https://www.ynet.co.il/\"},"
+            + "{\"title\":\"חדשות 12 - mako\",\"color\":\"#7B1FA2\",\"url\":\"https://www.mako.co.il/news\"},"
+            + "{\"title\":\"כאן חדשות\",\"color\":\"#0091EA\",\"url\":\"https://www.kan.org.il/\"},"
+            + "{\"title\":\"וואלה חדשות\",\"color\":\"#00897B\",\"url\":\"https://news.walla.co.il/\"},"
+            + "{\"title\":\"הבוט של אלי עמרה\",\"color\":\"#1E88E5\",\"telegram\":\"eliamra111bot\"}]},"
             + "{\"title\":\"סרטים וסדרות\",\"emoji\":\"🎬\",\"color\":\"#E53935\",\"type\":\"movies\"},"
-            + "{\"title\":\"שופינג\",\"emoji\":\"🛍\",\"color\":\"#FB8C00\",\"type\":\"bot\",\"target\":\"eliamra111bot\"},"
+            + "{\"title\":\"שופינג\",\"emoji\":\"🛍\",\"color\":\"#FB8C00\",\"type\":\"links\",\"items\":["
+            + "{\"title\":\"AliExpress\",\"color\":\"#E53935\",\"url\":\"https://he.aliexpress.com/\"},"
+            + "{\"title\":\"Amazon\",\"color\":\"#FB8C00\",\"url\":\"https://www.amazon.com/\"},"
+            + "{\"title\":\"KSP\",\"color\":\"#1E88E5\",\"url\":\"https://ksp.co.il/\"},"
+            + "{\"title\":\"zap - השוואת מחירים\",\"color\":\"#43A047\",\"url\":\"https://www.zap.co.il/\"}]},"
             + "{\"title\":\"צ'אטים\",\"emoji\":\"💬\",\"color\":\"#43A047\",\"type\":\"chats\"}"
             + "]}";
 
@@ -307,6 +316,9 @@ public class EliAmraHome extends BaseFragment {
                 break;
             case "movies":
                 presentFragment(new EliAmraMovies());
+                break;
+            case "links":
+                presentFragment(new EliAmraLinks(tile.optString("title", ""), tile.optJSONArray("items")));
                 break;
             case "bot":
             case "channel":
